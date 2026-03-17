@@ -3,6 +3,11 @@ import tkinter as tk
 import copy, webbrowser, os
 from tkinter import *
 
+try:
+    import optimal.solver as optimal_solver
+except Exception:
+    optimal_solver = None
+
 #This is the Cube Solver
 #This version contains a GUI
 #Last Edited on: 12/5/2014
@@ -15,6 +20,15 @@ last_scramble = []
 f2l_list = []
 step_moves_list = []
 solution_length = 0
+
+FACE_ORDER = [
+    ("U", 0),
+    ("R", 2),
+    ("F", 1),
+    ("D", 4),
+    ("L", 3),
+    ("B", 5),
+]
 
 #creates a 3d list representing a solved cube
 def make_cube():
@@ -1274,7 +1288,43 @@ def isSolved():
     bside = a[5][0][0] == a[5][0][1] == a[5][0][2] == a[5][1][0] == a[5][1][1] == a[5][1][2] == a[5][2][0] == a[5][2][1] == a[5][2][2]
     return uside and fside and rside and lside and dside and bside
 
-def solve():
+def cube_to_facelet_string():
+    center_to_face = {}
+    for face_letter, face_index in FACE_ORDER:
+        center_to_face[a[face_index][1][1]] = face_letter
+
+    out = []
+    for _, face_index in FACE_ORDER:
+        for row in range(3):
+            for col in range(3):
+                color = a[face_index][row][col]
+                if color not in center_to_face:
+                    raise Exception("Cube has invalid color configuration for facelets")
+                out.append(center_to_face[color])
+    return "".join(out)
+
+def rubikoptimal_to_internal_moves(solution_text):
+    core = solution_text.split("(")[0].strip()
+    if core == "":
+        return ""
+    converted = []
+    for token in core.split(" "):
+        token = token.strip()
+        if token == "":
+            continue
+        face = token[0].upper()
+        amount = token[1:] if len(token) > 1 else "1"
+        if amount == "1":
+            converted.append(face)
+        elif amount == "2":
+            converted.append(face + "2")
+        elif amount == "3":
+            converted.append(face + "i")
+        else:
+            raise Exception("Unsupported move token from RubikOptimal: " + token)
+    return " ".join(converted)
+
+def solve_cfop():
     cross()
     simplify_moves()
     step_moves_list[0] = solution_length
@@ -1291,16 +1341,46 @@ def solve():
     step_moves_list[3] = solution_length - step_moves_list[2] - step_moves_list[1] - step_moves_list[0]
     assert(isSolved())
 
+def solve_gods_algorithm():
+    global moves_list, solution_length, step_moves_list
+    if isSolved():
+        moves_list = []
+        step_moves_list = [0,0,0,0]
+        solution_length = 0
+        return
+
+    if optimal_solver is None:
+        raise Exception("RubikOptimal is not installed. Install with: pypy3 -m pip install RubikOptimal")
+
+    cubestring = cube_to_facelet_string()
+    optimal_text = optimal_solver.solve(cubestring)
+    move_string = rubikoptimal_to_internal_moves(optimal_text)
+
+    moves_list = []
+    solution_length = 0
+    step_moves_list = [0,0,0,0]
+    if move_string != "":
+        m(move_string)
+    simplify_moves()
+    assert(isSolved())
+
+def solve(algorithm="cfop"):
+    algo = str(algorithm).strip().lower()
+    if algo in ["god", "gods", "optimal", "korf", "god's algorithm", "gods algorithm"]:
+        solve_gods_algorithm()
+    else:
+        solve_cfop()
+
 #Performs solve simulations, will return a list with the number of moves, which one was the best
 # and the scramble used to get the best. The worst, which one was the worst, and the scramble
 # used to get the worst. scimNum is the number of simulations to perform, it is an IntVar()
-def simulation(simNum):
+def simulation(simNum, algorithm="cfop"):
     global a
     bestScram = []
     worstScram = []
     best = 200
     worst = 0
-    Bestnumber = 0
+    BestNumber = 0
     WorstNumber = 0
     if simNum.get() >= 50000:
         print("Don't do over 50,000 solves at once")
@@ -1312,7 +1392,7 @@ def simulation(simNum):
         moves_list = []
         last_scramble=[]
         scramble(25)
-        solve()
+        solve(algorithm)
         simplify_moves()
         if solution_length < best:
             best = solution_length
@@ -1520,7 +1600,22 @@ def GUIcustomScramble(scram):
 def GUISolve():
     global canvas, SolutionLabel, SolutionNumberLabel, step_moves_list
     global PLLNumberLabel,F2LNumberLabel, CrossNumberLabel,OLLNumberLabel
-    solve()
+    solve("cfop")
+    SolutionLabel.configure(text=get_moves())
+    SolutionNumberLabel.configure(text=solution_length)
+    CrossNumberLabel.configure(text=step_moves_list[0])
+    F2LNumberLabel.configure(text=step_moves_list[1])
+    OLLNumberLabel.configure(text=step_moves_list[2])
+    PLLNumberLabel.configure(text=step_moves_list[3])
+    canvas.delete(ALL)
+    drawCube()
+
+def GUISolveWithAlgo(algoVar):
+    global canvas, SolutionLabel, SolutionNumberLabel, step_moves_list
+    global PLLNumberLabel,F2LNumberLabel, CrossNumberLabel,OLLNumberLabel
+    selected = algoVar.get() if algoVar is not None else "CFOP (Fast)"
+    algorithm = "gods" if "God" in selected else "cfop"
+    solve(algorithm)
     SolutionLabel.configure(text=get_moves())
     SolutionNumberLabel.configure(text=solution_length)
     CrossNumberLabel.configure(text=step_moves_list[0])
@@ -1643,11 +1738,19 @@ def InfoGUIy(rt):
 
 #This is used to run simulations, uses the simulation function. this is the GUI portion of the simulations
 def GUISimulation(simNum):
+    GUISimulationWithAlgo(simNum, None)
+
+def GUISimulationWithAlgo(simNum, algoVar):
     global SimulateBestLabel, SimulateWorstLabel
-    simResults = simulation(simNum)
+    selected = algoVar.get() if algoVar is not None else "CFOP (Fast)"
+    algorithm = "gods" if "God" in selected else "cfop"
+    simResults = simulation(simNum, algorithm)
     s = StringVar(value=simResults[2])
     GUIcustomScramble(s)
-    GUISolve()
+    if algoVar is None:
+        GUISolve()
+    else:
+        GUISolveWithAlgo(algoVar)
     SimulateBestLabel.configure(text = str(simResults[1] + 1) + " out of " + str(simNum.get()) + " with " + str(solution_length) + " moves")
     SimulateWorstLabel.configure(text = str(simResults[4] +1) + " out of " + str(simNum.get()) + " with " + str(simResults[3]) + " moves")
 
@@ -1675,6 +1778,7 @@ def GUIy():
     move = StringVar(value="")
     scram = StringVar(value="Enter Scramble Here")
     simNum = IntVar()#Simulation Number
+    algoVar = StringVar(value="CFOP (Fast)")
     
     #Frame for controls
     frame = Frame(root)
@@ -1706,7 +1810,9 @@ def GUIy():
     CustomScramButton.grid(row=6,column=1)
     #row 7 - Slow solve (using timer to do it slowly), instant solve(quick and instant solution), copy solution to clipboard buttons
     #SolveTimerButton = Button(frame, text="Slow Solve", bg="#D53", command = lambda: GUIautomateSolve()).grid(row=7, column=0, sticky="w", pady=5)
-    SolveButton = Button(frame, text="Solve Cube",bg="#D53",command = lambda: GUISolve()).grid(row = 7, column = 0) #sticky="e" if using timer button as well
+    AlgoMenu = OptionMenu(frame, algoVar, "CFOP (Fast)", "God's Algorithm (Optimal)")
+    AlgoMenu.grid(row=7, column=0, sticky="w")
+    SolveButton = Button(frame, text="Solve Cube",bg="#D53",command = lambda: GUISolveWithAlgo(algoVar)).grid(row = 7, column = 0, sticky="e") #sticky="e" if using timer button as well
     CopyScrambleButton = Button(frame, text="Copy Solution",bg="#EF9", command = lambda: GUItoClipboard(get_moves())).grid(row = 7, column = 1)
     #row 8 -Solve buttons to do steps independantly
     CrossButton = Button(frame, text="Cross",bg="lightblue", command = lambda: GUIsetSolve("cross"))
@@ -1748,7 +1854,7 @@ def GUIy():
     #row 16 - Simulations for Best solve
     SimulateEntry = Entry(frame, textvariable = simNum)
     SimulateEntry.grid(row=16, column=0)
-    SimulateButton = Button(frame, text="Start Simulations", command = lambda: GUISimulation(simNum))
+    SimulateButton = Button(frame, text="Start Simulations", command = lambda: GUISimulationWithAlgo(simNum, algoVar))
     SimulateButton.grid(row=16,column=1)
     #row 17 - Which best was found
     SimulateBestInfo = Label(frame, text="Best Simulation: ")

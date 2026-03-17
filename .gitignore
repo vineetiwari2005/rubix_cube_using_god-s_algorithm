@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+java-optimal/target/
+java-optimal/conj_twist
+java-optimal/cornerprun
+java-optimal/fs24_classidx
+java-optimal/fs24_rep
+java-optimal/fs24_sym
+java-optimal/move_corners
+java-optimal/move_flip
+java-optimal/move_slice_sorted
+java-optimal/move_twist
+java-optimal/phase1x24_prun
