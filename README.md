@@ -1,0 +1,1 @@
+# rubix_cube_using_god-s_algorithm
